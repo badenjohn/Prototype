@@ -1,0 +1,9 @@
+{
+  "name": "Prototype",
+  "version_number": "0.1.0",
+  "website_url": "",
+  "description": "Private friends-only client-side QoL + troll menu for Lethal Company. PvE co-op only.",
+  "dependencies": [
+    "BepInEx-BepInExPack-5.4.2100"
+  ]
+}
