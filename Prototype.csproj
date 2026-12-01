@@ -33,6 +33,17 @@
     <Reference Include="$(ManagedDir)\UnityEngine*.dll">
       <Private>false</Private>
     </Reference>
+
+    <!-- HDRP. Lethal Company renders with the High Definition pipeline, so full-bright has
+         to drive a Volume/post-process override rather than legacy RenderSettings knobs. -->
+    <Reference Include="Unity.RenderPipelines.HighDefinition.Runtime">
+      <HintPath>$(ManagedDir)\Unity.RenderPipelines.HighDefinition.Runtime.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Unity.RenderPipelines.Core.Runtime">
+      <HintPath>$(ManagedDir)\Unity.RenderPipelines.Core.Runtime.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
   </ItemGroup>
 
   <ItemGroup>

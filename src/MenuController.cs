@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using GameNetcodeStuff;
+using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;   // Lethal Company uses the NEW input system
 
@@ -23,11 +24,14 @@ namespace Prototype
     public class MenuController : MonoBehaviour
     {
         // ---- Category state machine ----
-        private enum Category { Root, Self, Combat, Vision, Teleport, Players, Troll }
+        private enum Category { Root, Self, Combat, Vision, Teleport, Players, PlayerActions, PlayerAll, Spawn, SpawnEnemy, Troll }
         private Category _category = Category.Root;
 
         private bool _open;
         private int _index;
+
+        // Player drill-down target, set when a name is activated in the Players list.
+        private PlayerControllerB _selected;
 
         // ---- Layout ----
         private const float Width = 260f;
@@ -53,12 +57,17 @@ namespace Prototype
         }
 
         // ---- Row model ----
+
+        /// <summary>Who can actually run a row. Host-gated rows are dimmed on a client.</summary>
+        private enum Scope { Any, Host }
+
         private class Row
         {
             public string Label;
             public Func<bool> IsOn;        // null = not a toggle
             public Func<string> Value;     // optional right-aligned readout
             public Action Activate;
+            public Scope Scope = Scope.Any;
         }
 
         private readonly List<Row> _rows = new List<Row>();
@@ -205,8 +214,23 @@ namespace Prototype
 
         public void Back()
         {
-            if (_category != Category.Root) { _category = Category.Root; _index = 0; }
-            else Toggle();
+            switch (_category)
+            {
+                case Category.Root:
+                    Toggle();
+                    return;
+
+                case Category.PlayerActions:
+                case Category.PlayerAll:
+                    _category = Category.Players;
+                    _index = 0;
+                    return;
+
+                default:
+                    _category = Category.Root;
+                    _index = 0;
+                    return;
+            }
         }
 
         // ==================================================================
@@ -221,9 +245,11 @@ namespace Prototype
                 case Category.Root:
                     Nav("Self Utilities",  Category.Self);
                     Nav("Combat & Tools",  Category.Combat);
-                    Nav("Vision / ESP",    Category.Vision);
+                    Nav("Vision",          Category.Vision);
                     Nav("Teleports",       Category.Teleport);
                     Nav("Players",         Category.Players);
+                    Nav("Spawn Items",     Category.Spawn);
+                    Nav("Spawn Enemies",   Category.SpawnEnemy);
                     Nav("Troll (Friends)", Category.Troll);
                     break;
 
@@ -239,29 +265,54 @@ namespace Prototype
                                  () => $"{Features.SpeedMultiplier:0.00}x");
                     Val("Fly Speed", () => Features.FlySpeed = Mathf.Min(40f, Features.FlySpeed + 2f),
                                  () => $"{Features.FlySpeed:0}");
+                    Val("Gravity", () => Features.GravityScale = NextGravity(Features.GravityScale),
+                                 () => $"{Features.GravityScale:0.00}x");
+                    Action("Heal",     Combat.HealSelf);
                     break;
 
                 case Category.Combat:
                     Toggle("Infinite Battery", () => Features.InfiniteBattery,() => Features.InfiniteBattery = !Features.InfiniteBattery);
+                    Toggle("One-Hit Kill",     () => Features.OneHitKill,     () => Features.OneHitKill = !Features.OneHitKill);
+                    Action("Kill All Enemies", Combat.KillAllEnemies);
+                    Action("Credits +500",     () => Combat.AddCredits(500), Scope.Host);
                     break;
 
                 case Category.Vision:
                     Toggle("Full Bright", () => Features.FullBright, ToggleFullBright);
-                    Toggle("Scrap ESP",  () => Features.ScrapEsp,   () => Features.ScrapEsp = !Features.ScrapEsp);
-                    Toggle("Enemy ESP",  () => Features.EnemyEsp,   () => Features.EnemyEsp = !Features.EnemyEsp);
                     Toggle("Crosshair",  () => Features.Crosshair,  () => Features.Crosshair = !Features.Crosshair);
                     break;
 
                 case Category.Teleport:
                     Action("Teleport to Ship",  Teleports.ToShip);
+                    Action("Main Entrance",     Teleports.ToMainEntrance);
                     Action("Grab Nearby Scrap", Teleports.PullNearbyScrap);
+                    Action("Magnet All Scrap",  Teleports.PullAllScrap);
                     break;
 
                 case Category.Players:
-                    Val(Features.BringPlayer ? "Mode: them -> me" : "Mode: me -> them",
-                        () => Features.BringPlayer = !Features.BringPlayer,
-                        () => Features.BringPlayer ? "bring" : "go");
                     AddPlayerRows();
+                    break;
+
+                case Category.PlayerActions:
+                    AddPlayerDetailRows();
+                    break;
+
+                case Category.PlayerAll:
+                    AddPlayerAllRows();
+                    break;
+
+                case Category.Spawn:
+                    Val("Count",
+                        () => Features.SpawnCount = Features.SpawnCount >= 10 ? 1 : Features.SpawnCount + (Features.SpawnCount < 3 ? 2 : 5),
+                        () => $"x{Features.SpawnCount}");
+                    AddItemRows();
+                    break;
+
+                case Category.SpawnEnemy:
+                    Val("Count",
+                        () => Features.SpawnCount = Features.SpawnCount >= 10 ? 1 : Features.SpawnCount + (Features.SpawnCount < 3 ? 2 : 5),
+                        () => $"x{Features.SpawnCount}");
+                    AddEnemyRows();
                     break;
 
                 case Category.Troll:
@@ -271,6 +322,14 @@ namespace Prototype
                     Action("Toggle Ship Lights", Troll.ToggleShipLights);
                     Action("Toggle TV",          Troll.ToggleTv);
                     Toggle("Light Strobe",       () => Features.LightStrobe, () => Features.LightStrobe = !Features.LightStrobe);
+                    Toggle("Freeze Time",        () => Features.FreezeTime,   () => Features.FreezeTime = !Features.FreezeTime);
+                    Action("Eject Players",      Troll.EjectPlayers, Scope.Host);
+                    Action("Revive All",         Troll.ReviveAll, Scope.Host);
+                    Action("Detonate Mines",     Troll.DetonateAllMines);
+                    Action("Turrets Off",        () => Troll.SetTurrets(false));
+                    Action("Turrets On",         () => Troll.SetTurrets(true));
+                    Action("Leave Early",        Troll.LeaveEarly);
+                    Action("Beam Up",            Troll.BeamUp);
                     break;
             }
         }
@@ -278,20 +337,137 @@ namespace Prototype
         private void Nav(string label, Category target)
             => _rows.Add(new Row { Label = label, Activate = () => { _category = target; _index = 0; } });
 
-        private void Toggle(string label, Func<bool> isOn, Action act)
-            => _rows.Add(new Row { Label = label, IsOn = isOn, Activate = act });
+        private void Toggle(string label, Func<bool> isOn, Action act, Scope scope = Scope.Any)
+            => _rows.Add(new Row { Label = label, IsOn = isOn, Activate = act, Scope = scope });
 
-        private void Val(string label, Action act, Func<string> value)
-            => _rows.Add(new Row { Label = label, Value = value, Activate = act });
+        private void Val(string label, Action act, Func<string> value, Scope scope = Scope.Any)
+            => _rows.Add(new Row { Label = label, Value = value, Activate = act, Scope = scope });
 
-        private void Action(string label, Action act)
-            => _rows.Add(new Row { Label = label, Activate = act });
+        private void Info(string label, string value)
+            => _rows.Add(new Row { Label = label, Value = () => value });
+
+        private void Info(string label, Func<string> value)
+            => _rows.Add(new Row { Label = label, Value = value });
+
+        private void Action(string label, Action act, Scope scope = Scope.Any)
+            => _rows.Add(new Row { Label = label, Activate = act, Scope = scope });
+
+        /// <summary>True when this client is the lobby host (or playing solo).</summary>
+        private static bool IsHost
+            => NetworkManager.Singleton != null && NetworkManager.Singleton.IsServer;
+
+        /// <summary>One row per inside enemy type available on the current moon.</summary>
+        private void AddEnemyRows()
+        {
+            var catalogue = EnemySpawner.Catalogue();
+
+            if (catalogue.Count == 0)
+            {
+                _rows.Add(new Row { Label = "no enemy table yet" });
+                return;
+            }
+
+            for (int i = 0; i < catalogue.Count; i++)
+            {
+                int index = i;                    // currentLevel.Enemies index
+                var entry = catalogue[i];
+                _rows.Add(new Row
+                {
+                    Label = entry.enemyType.enemyName,
+                    Value = () => $"p{entry.rarity}",
+                    Activate = () => EnemySpawner.Spawn(IndexOfEnemy(entry), Features.SpawnCount),
+                    Scope = Scope.Host
+                });
+            }
+        }
+
+        /// <summary>Resolves the live index of a catalogue entry in currentLevel.Enemies.</summary>
+        private static int IndexOfEnemy(SpawnableEnemyWithRarity entry)
+        {
+            var level = RoundManager.Instance != null ? RoundManager.Instance.currentLevel : null;
+            if (level == null || level.Enemies == null) return -1;
+            return level.Enemies.IndexOf(entry);
+        }
 
         /// <summary>
-        /// One row per other player in the lobby, labelled with their playerUsername and
-        /// stamped with live distance. Activating runs whichever direction the mode row is
-        /// set to. Rebuilt every frame, so names and distances stay current as people join,
-        /// leave or die.
+        /// One row per spawnable item, straight from StartOfRound.allItemsList. The
+        /// catalogue is cached and alphabetised in ItemSpawner.Catalogue().
+        /// </summary>
+        private void AddItemRows()
+        {
+            var catalogue = ItemSpawner.Catalogue();
+
+            if (catalogue.Count == 0)
+            {
+                _rows.Add(new Row { Label = "no item table yet" });
+                return;
+            }
+
+            foreach (var item in catalogue)
+            {
+                var captured = item;
+                _rows.Add(new Row
+                {
+                    Label = captured.itemName,
+                    Value = () => captured.twoHanded ? "2h" : "",
+                    Activate = () => ItemSpawner.Spawn(captured, Features.SpawnCount),
+                    Scope = Scope.Host
+                });
+            }
+        }
+
+        /// <summary>Friendly path label for the header badge line.</summary>
+        private static string CategoryPath(Category c)
+        {
+            switch (c)
+            {
+                case Category.Self:          return "self utilities";
+                case Category.Combat:        return "combat & tools";
+                case Category.Vision:        return "vision";
+                case Category.Teleport:      return "teleports";
+                case Category.Players:       return "players";
+                case Category.PlayerActions: return "players / actions";
+                case Category.PlayerAll:     return "players / everyone";
+                case Category.Spawn:         return "spawn items";
+                case Category.SpawnEnemy:    return "spawn enemies";
+                case Category.Troll:         return "troll";
+                default:                     return "main menu";
+            }
+        }
+
+        /// <summary>Gravity presets: 0.25x -> 0.5x -> 1x -> 2x -> moon -> 0.25x.</summary>
+        private static float NextGravity(float current)
+        {
+            if (current <= 0.26f) return 0.5f;
+            if (current <= 0.51f) return 1f;
+            if (current <= 1.01f) return 2f;
+            if (current <= 2.01f) return 0.16f;   // moon
+            return 0.25f;
+        }
+
+        private static string ModeLabel(PlayerMode mode)
+        {
+            switch (mode)
+            {
+                case PlayerMode.Bring: return "them -> me";
+                case PlayerMode.Kill:  return "kill";
+                default:               return "me -> them";
+            }
+        }
+
+        private static string ModeTag(PlayerMode mode)
+        {
+            switch (mode)
+            {
+                case PlayerMode.Bring: return "bring";
+                case PlayerMode.Kill:  return "kill";
+                default:               return "go";
+            }
+        }
+
+        /// <summary>
+        /// One row per other player, plus an "Everyone" row that opens the group menu.
+        /// Activating a name drills into that player's action list.
         /// </summary>
         private void AddPlayerRows()
         {
@@ -310,7 +486,7 @@ namespace Prototype
             {
                 if (candidate == null || candidate == local) continue;
 
-                var target = candidate;          // pin the per-row closure
+                var target = candidate;
                 string name = PlayerActions.Describe(target);
 
                 if (!target.isPlayerControlled) name += " (out)";
@@ -325,25 +501,67 @@ namespace Prototype
                         if (me == null || target == null) return "--";
                         return $"{Vector3.Distance(me.transform.position, target.transform.position):0}m";
                     },
-                    Activate = () =>
-                    {
-                        if (Features.BringPlayer) PlayerActions.Bring(target);
-                        else PlayerActions.TeleportTo(target);
-                    }
+                    Activate = () => { _selected = target; _category = Category.PlayerActions; _index = 0; }
                 });
 
                 shown++;
             }
 
             if (shown == 0)
+            {
                 _rows.Add(new Row { Label = "no other players" });
+                return;
+            }
+
+            _rows.Add(new Row
+            {
+                Label = "Everyone",
+                Value = () => $"{shown}",
+                Activate = () => { _category = Category.PlayerAll; _index = 0; }
+            });
+        }
+
+        /// <summary>Actions for the player picked in the list.</summary>
+        private void AddPlayerDetailRows()
+        {
+            var target = _selected;
+            if (target == null)
+            {
+                _rows.Add(new Row { Label = "no player selected" });
+                _rows.Add(new Row { Label = "back", Activate = () => { _category = Category.Players; _index = 0; } });
+                return;
+            }
+
+            Info("name", PlayerActions.Describe(target));
+            Info("status", !target.isPlayerControlled ? "out"
+                          : target.isPlayerDead ? "dead"
+                          : $"{target.health} hp");
+            Info("distance", () =>
+            {
+                var me = Features.LocalPlayer;
+                return me == null ? "--" : $"{Vector3.Distance(me.transform.position, target.transform.position):0}m";
+            });
+
+            Action("Teleport to them", () => PlayerActions.TeleportTo(target));
+            Action("Bring to me",      () => PlayerActions.Bring(target));
+            Action("Send to ship",     () => PlayerActions.SendToShip(target));
+            Action("Kill",             () => PlayerActions.Kill(target));
+            Action("Heal",             () => PlayerActions.Heal(target), Scope.Host);
+        }
+
+        /// <summary>Lobby-wide actions.</summary>
+        private void AddPlayerAllRows()
+        {
+            Action("Bring everyone",     PlayerActions.BringAll);
+            Action("Send all to ship",   PlayerActions.SendAllToShip);
+            Action("Kill everyone",      PlayerActions.KillAll);
+            Action("Heal everyone",      PlayerActions.HealAll, Scope.Host);
         }
 
         private void ToggleFullBright()
         {
             Features.FullBright = !Features.FullBright;
-            RenderSettings.ambientLight = Features.FullBright ? Color.white : new Color(0.1f, 0.1f, 0.1f);
-            RenderSettings.fog = !Features.FullBright;
+            Visuals.Set(Features.FullBright);
         }
 
         // ==================================================================
@@ -449,7 +667,13 @@ namespace Prototype
             EnsureStyles();
             BuildRows();
 
-            float bodyH = _rows.Count * RowH + 10f;
+            // Scrolling window: the Spawn list is ~40 rows, more than fits on screen.
+            const int MaxVisible = 12;
+            int total = _rows.Count;
+            int visible = Mathf.Min(total, MaxVisible);
+            int firstRow = total > visible ? Mathf.Clamp(_index - visible / 2, 0, total - visible) : 0;
+
+            float bodyH = visible * RowH + 10f;
             float x = _origin.x, y = _origin.y;
 
             var headerRect = new Rect(x, y, Width, HeaderH);
@@ -474,11 +698,20 @@ namespace Prototype
 
             GradientText(new Rect(x, y + 6f, Width, 30f), "PROTOTYPE", _title, Theme.TitleA, Theme.TitleB);
 
-            _crumb.normal.textColor = new Color(1f, 1f, 1f, 0.75f);
-            string crumb = _category == Category.Root
-                ? "root"
-                : $"root / {_category.ToString().ToLowerInvariant()}";
-            GUI.Label(new Rect(x + 10f, y + HeaderH - 18f, Width - 20f, 14f), crumb, _crumb);
+            // Role badge replaces the old "root" crumb: what you can do depends on it.
+            bool host = IsHost;
+            string role = host ? "HOST" : "CLIENT";
+
+            var roleStyle = new GUIStyle(_crumb) { fontStyle = FontStyle.Bold };
+            roleStyle.normal.textColor = host
+                ? new Color(0.45f, 1f, 0.55f, 1f)
+                : new Color(0.55f, 0.80f, 1f, 1f);
+
+            GUI.Label(new Rect(x + 10f, y + HeaderH - 18f, 62f, 14f), role, roleStyle);
+
+            string path = _category == Category.Root ? "main menu" : CategoryPath(_category);
+            _crumb.normal.textColor = new Color(1f, 1f, 1f, 0.70f);
+            GUI.Label(new Rect(x + 60f, y + HeaderH - 18f, Width - 70f, 14f), $"/ {path}", _crumb);
 
             OutlineGlow(headerRect);
 
@@ -494,10 +727,11 @@ namespace Prototype
             Fill(new Rect(bodyRect.xMax - 1f, bodyRect.y, 1f, bodyRect.height), new Color(1f, 1f, 1f, 0.08f));
 
             // ---- Rows ----
-            for (int i = 0; i < _rows.Count; i++)
+            for (int r = 0; r < visible; r++)
             {
+                int i = firstRow + r;
                 var row = _rows[i];
-                var rowRect = new Rect(x, bodyRect.y + 5f + i * RowH, Width, RowH);
+                var rowRect = new Rect(x, bodyRect.y + 5f + r * RowH, Width, RowH);
 
                 bool isOn = row.IsOn != null && row.IsOn();
                 bool selected = i == _index;
@@ -520,20 +754,32 @@ namespace Prototype
 
                 string text = row.IsOn != null ? (isOn ? "[x] " : "[ ] ") + row.Label : row.Label;
 
+                // Host-gated rows are dimmed when we're not the host — visible, still legible.
+                bool gated = row.Scope == Scope.Host && !host;
+
                 Color textColor = selected
                     ? Color.white
                     : (isOn ? Theme.TextOn
                             : (row.IsOn == null ? Theme.TextNormal : Theme.TextMuted));
+
+                if (gated)
+                {
+                    textColor.a *= 0.45f;
+                    if (selected) textColor.a = 0.55f;
+                }
 
                 var drawStyle = new GUIStyle(selected ? _itemSel : _item);
                 drawStyle.normal.textColor = textColor;
                 GUI.Label(rowRect, text, drawStyle);
 
                 // Right-hand status: live value, chevron for nav rows, dot for enabled toggles.
+                // Host-tagged rows reserve 40px on the right for the scope badge.
+                float valueRight = row.Scope == Scope.Host ? 88f : 62f;
+
                 if (row.Value != null)
                 {
-                    _value.normal.textColor = selected ? Color.white : Theme.TextValue;
-                    GUI.Label(new Rect(rowRect.xMax - 62f, rowRect.y, 54f, rowRect.height), row.Value(), _value);
+                    _value.normal.textColor = selected && !gated ? Color.white : Theme.TextValue;
+                    GUI.Label(new Rect(rowRect.xMax - valueRight, rowRect.y, 54f, rowRect.height), row.Value(), _value);
                 }
                 else if (row.IsOn == null && row.Activate != null && _category == Category.Root)
                 {
@@ -546,6 +792,30 @@ namespace Prototype
                     Fill(new Rect(rowRect.xMax - 14f, rowRect.y + rowRect.height * 0.5f - 2f, 4f, 4f),
                          new Color(0.55f, 1f, 0.85f, 0.9f));
                 }
+
+                // Scope tag: only host-gated rows carry one, so client-safe rows stay quiet.
+                if (row.Scope == Scope.Host)
+                {
+                    var badge = new GUIStyle(_value) { fontSize = 9 };
+                    badge.normal.textColor = gated
+                        ? new Color(1f, 0.55f, 0.20f, 0.95f)      // needs host, you aren't the host
+                        : new Color(0.90f, 0.60f, 1f, 0.50f);     // host-gated, you are the host
+                    GUI.Label(new Rect(rowRect.xMax - 40f, rowRect.y, 34f, rowRect.height), "host", badge);
+                }
+            }
+
+            // Scroll hints when the list overflows the window.
+            if (firstRow > 0)
+            {
+                var up = new GUIStyle(_tag) { fontSize = 10 };
+                up.normal.textColor = new Color(1f, 1f, 1f, 0.45f);
+                GUI.Label(new Rect(x, bodyRect.y + 1f, Width - 8f, 12f), "^", up);
+            }
+            if (firstRow + visible < total)
+            {
+                var down = new GUIStyle(_tag) { fontSize = 10 };
+                down.normal.textColor = new Color(1f, 1f, 1f, 0.45f);
+                GUI.Label(new Rect(x, bodyRect.yMax - 13f, Width - 8f, 12f), "v", down);
             }
 
             // ---- Footer ----

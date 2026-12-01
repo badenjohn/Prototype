@@ -5,6 +5,9 @@ using UnityEngine.InputSystem;
 
 namespace Prototype
 {
+    /// <summary>What Enter does on a name in the Players menu.</summary>
+    public enum PlayerMode { GoTo, Bring, Kill }
+
     /// <summary>
     /// Central feature flags. The menu flips these; patches and the runner read them.
     /// Keeping all state in one place makes the menu wiring trivial and avoids scattered statics.
@@ -24,15 +27,23 @@ namespace Prototype
 
         // Vision
         public static bool FullBright;
-        public static bool ScrapEsp;
-        public static bool EnemyEsp;
         public static bool Crosshair;
 
         // Troll
         public static bool LightStrobe;   // pulses ship lights on a timer
+        public static bool FreezeTime;    // pins TimeOfDay.globalTimeSpeedMultiplier to 0
+
+        // Combat
+        public static bool OneHitKill;    // scales EnemyAI.HitEnemy force
 
         // Player interaction (Players menu)
-        public static bool BringPlayer;   // false = me -> them, true = them -> me
+        public static PlayerMode PlayerAction = PlayerMode.GoTo;
+
+        // Spawn menu
+        public static int SpawnCount = 1;
+
+        // Physics
+        public static float GravityScale = 1f;   // 1 = vanilla
 
         // Convenience accessor with null-safety baked in.
         public static PlayerControllerB LocalPlayer =>
@@ -41,12 +52,35 @@ namespace Prototype
         public static bool InGame =>
             StartOfRound.Instance != null && LocalPlayer != null && !LocalPlayer.isPlayerDead;
 
+        // ---- Gravity ----
+        // Physics.gravity is a global engine setting, not a per-object field, so the
+        // vanilla value has to be re-applied on unload or the game keeps our scale.
+        public const float BaseGravityY = -9.81f;
+        private static float _appliedGravity = 1f;
+
+        public static void ApplyGravity()
+        {
+            if (Mathf.Approximately(GravityScale, _appliedGravity)) return;
+            _appliedGravity = GravityScale;
+            Physics.gravity = new Vector3(0f, BaseGravityY * _appliedGravity, 0f);
+        }
+
+        public static void RestoreGravity()
+        {
+            _appliedGravity = 1f;
+            GravityScale = 1f;
+            Physics.gravity = new Vector3(0f, BaseGravityY, 0f);
+        }
+
         /// <summary>Called on mod unload so a hot-reload boots clean.</summary>
         public static void ResetAll()
         {
             GodMode = InfiniteStamina = NoFallDamage = AntiWeight = InfiniteBattery = false;
-            FlyMode = FullBright = ScrapEsp = EnemyEsp = Crosshair = LightStrobe = false;
-            BringPlayer = false;
+            FlyMode = FullBright = Crosshair = LightStrobe = false;
+            OneHitKill = FreezeTime = false;
+            PlayerAction = PlayerMode.GoTo;
+            SpawnCount = 1;
+            GravityScale = 1f;
             FlySpeed = 8f;
             SpeedMultiplier = 1f;
             JumpMultiplier = 1f;
@@ -72,6 +106,15 @@ namespace Prototype
             if (Features.AntiWeight)
                 p.carryWeight = 1f;                       // 1 = empty-handed baseline
 
+            if (Features.InfiniteBattery)
+                RechargeSlots(p);
+
+            if (Features.FreezeTime)
+                FreezeClock();
+
+            Features.ApplyGravity();
+            Visuals.Tick();
+
             // Light strobe: pulse the ship lights ~3x/sec (throttled to keep the
             // ServerRpc traffic sane). Everyone in the lobby sees the flicker.
             if (Features.LightStrobe && Time.time >= _nextStrobe)
@@ -79,6 +122,41 @@ namespace Prototype
                 _nextStrobe = Time.time + 0.3f;
                 Troll.ToggleShipLights();
             }
+
+            // Drives any active "bring player to me" hold.
+            PlayerActions.Tick();
+        }
+
+        /// <summary>
+        /// Stamps full charge on every item in the player's slots. Battery is a struct
+        /// field on GrabbableObject, so the charge has to be re-applied every frame —
+        /// the game drains it back down as the item is used.
+        /// </summary>
+        private static void RechargeSlots(PlayerControllerB p)
+        {
+            var slots = p.ItemSlots;
+            if (slots == null) return;
+
+            for (int i = 0; i < slots.Length; i++)
+            {
+                var item = slots[i];
+                if (item == null) continue;
+
+                var battery = item.insertedBattery;
+                if (battery != null && battery.charge < 1f)
+                    battery.charge = 1f;
+            }
+        }
+
+        /// <summary>
+        /// Pins the day clock by zeroing the global time speed multiplier. Restoring is
+        /// handled by the toggle writing 1f back when it flips off.
+        /// </summary>
+        private static void FreezeClock()
+        {
+            var tod = TimeOfDay.Instance;
+            if (tod == null) return;
+            tod.globalTimeSpeedMultiplier = 0f;
         }
     }
 
@@ -154,5 +232,22 @@ namespace Prototype
     {
         // PlayerHitGroundEffects is where fall damage is evaluated. Suppress when enabled.
         private static bool Prefix() => !Features.NoFallDamage;
+    }
+
+    /// <summary>
+    /// One-hit kills. Scales the incoming hit force on every EnemyAI.HitEnemy call —
+    /// including the ones routed through HitEnemyServerRpc, since the prefix runs on the
+    /// local entry point before the RPC is serialised.
+    /// </summary>
+    [HarmonyPatch(typeof(EnemyAI), nameof(EnemyAI.HitEnemy))]
+    internal static class Patch_OneHitKill
+    {
+        private const int LethalForce = 999;
+
+        private static void Prefix(ref int force)
+        {
+            if (!Features.OneHitKill) return;
+            if (force < LethalForce) force = LethalForce;
+        }
     }
 }

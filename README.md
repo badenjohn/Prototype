@@ -62,9 +62,9 @@ dotnet build -c Release -p:MelonLoaderDir="C:\path\to\MelonLoader\net472"
 |------|------|
 | `src/PrototypeMod.cs` | MelonLoader entry point, Harmony bootstrap, host object, `Log` shim |
 | `src/MenuController.cs` | Drawn IMGUI menu + keyboard nav + enum category state machine |
-| `src/Features.cs` | Feature flags, per-frame runner, God Mode / fall-damage / movement patches |
-| `src/Esp.cs` | World→screen scrap & enemy labels (local view only) |
-| `src/Actions.cs` | Teleports + the consensual shared-lobby gags |
+| `src/Features.cs` | Feature flags, per-frame runner, God Mode / fall-damage / movement / one-hit patches |
+| `src/Actions.cs` | Teleports, player actions, item + enemy spawn, troll RPCs |
+| `src/Visuals.cs` | Full-bright via an HDRP volume override |
 
 ## dnSpy workflow (verifying members)
 

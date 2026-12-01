@@ -14,8 +14,8 @@ namespace Prototype
     ///
     /// Behaviour is identical to the BepInEx build:
     ///   - Harmony patches applied once on init (god mode, fall damage, movement postfix)
-    ///   - a dedicated DontDestroyOnLoad GameObject hosts the IMGUI menu, per-frame
-    ///     feature runner and ESP drawer, because the mod object itself is not a
+    ///   - a dedicated DontDestroyOnLoad GameObject hosts the IMGUI menu and the
+    ///     per-frame feature runner, because the mod object itself is not a
     ///     MonoBehaviour and does not receive OnGUI/Update from Unity.
     ///
     /// Scope: private friends-only lobbies, PvE co-op, no anticheat. See README.
@@ -56,7 +56,6 @@ namespace Prototype
 
             _host.AddComponent<MenuController>();   // IMGUI menu: OnGUI drawing + input
             _host.AddComponent<FeatureRunner>();    // per-frame overrides (stamina, fly, strobe)
-            _host.AddComponent<Esp>();              // world-space ESP labels
         }
 
         // Some MelonLoader/game combinations clear DontDestroyOnLoad objects on a full
@@ -78,6 +77,11 @@ namespace Prototype
 
             // Clear statics so a hot-reload starts from a known state.
             MenuController.ResetInstance();
+            Features.ResetAll();
+            Features.RestoreGravity();
+            Visuals.Shutdown();
+            ItemSpawner.ResetCatalogue();
+            EnemySpawner.ResetCatalogue();
         }
     }
 
