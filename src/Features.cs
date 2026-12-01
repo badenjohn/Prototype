@@ -31,6 +31,9 @@ namespace Prototype
         // Troll
         public static bool LightStrobe;   // pulses ship lights on a timer
 
+        // Player interaction (Players menu)
+        public static bool BringPlayer;   // false = me -> them, true = them -> me
+
         // Convenience accessor with null-safety baked in.
         public static PlayerControllerB LocalPlayer =>
             StartOfRound.Instance != null ? StartOfRound.Instance.localPlayerController : null;
@@ -43,6 +46,7 @@ namespace Prototype
         {
             GodMode = InfiniteStamina = NoFallDamage = AntiWeight = InfiniteBattery = false;
             FlyMode = FullBright = ScrapEsp = EnemyEsp = Crosshair = LightStrobe = false;
+            BringPlayer = false;
             FlySpeed = 8f;
             SpeedMultiplier = 1f;
             JumpMultiplier = 1f;

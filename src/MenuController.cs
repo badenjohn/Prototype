@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using GameNetcodeStuff;
 using UnityEngine;
 using UnityEngine.InputSystem;   // Lethal Company uses the NEW input system
 
@@ -22,7 +23,7 @@ namespace Prototype
     public class MenuController : MonoBehaviour
     {
         // ---- Category state machine ----
-        private enum Category { Root, Self, Combat, Vision, Teleport, Troll }
+        private enum Category { Root, Self, Combat, Vision, Teleport, Players, Troll }
         private Category _category = Category.Root;
 
         private bool _open;
@@ -222,6 +223,7 @@ namespace Prototype
                     Nav("Combat & Tools",  Category.Combat);
                     Nav("Vision / ESP",    Category.Vision);
                     Nav("Teleports",       Category.Teleport);
+                    Nav("Players",         Category.Players);
                     Nav("Troll (Friends)", Category.Troll);
                     break;
 
@@ -255,6 +257,13 @@ namespace Prototype
                     Action("Grab Nearby Scrap", Teleports.PullNearbyScrap);
                     break;
 
+                case Category.Players:
+                    Val(Features.BringPlayer ? "Mode: them -> me" : "Mode: me -> them",
+                        () => Features.BringPlayer = !Features.BringPlayer,
+                        () => Features.BringPlayer ? "bring" : "go");
+                    AddPlayerRows();
+                    break;
+
                 case Category.Troll:
                     Action("Toggle Ship Door",   Troll.ToggleShipDoor);
                     Action("Open Ship Door",     () => Troll.SetShipDoor(false));
@@ -277,6 +286,58 @@ namespace Prototype
 
         private void Action(string label, Action act)
             => _rows.Add(new Row { Label = label, Activate = act });
+
+        /// <summary>
+        /// One row per other player in the lobby, labelled with their playerUsername and
+        /// stamped with live distance. Activating runs whichever direction the mode row is
+        /// set to. Rebuilt every frame, so names and distances stay current as people join,
+        /// leave or die.
+        /// </summary>
+        private void AddPlayerRows()
+        {
+            var sor = StartOfRound.Instance;
+            var local = Features.LocalPlayer;
+
+            if (sor == null || sor.allPlayerScripts == null || local == null)
+            {
+                _rows.Add(new Row { Label = "waiting for lobby" });
+                return;
+            }
+
+            int shown = 0;
+
+            foreach (var candidate in sor.allPlayerScripts)
+            {
+                if (candidate == null || candidate == local) continue;
+
+                var target = candidate;          // pin the per-row closure
+                string name = PlayerActions.Describe(target);
+
+                if (!target.isPlayerControlled) name += " (out)";
+                else if (target.isPlayerDead)   name += " (dead)";
+
+                _rows.Add(new Row
+                {
+                    Label = name,
+                    Value = () =>
+                    {
+                        var me = Features.LocalPlayer;
+                        if (me == null || target == null) return "--";
+                        return $"{Vector3.Distance(me.transform.position, target.transform.position):0}m";
+                    },
+                    Activate = () =>
+                    {
+                        if (Features.BringPlayer) PlayerActions.Bring(target);
+                        else PlayerActions.TeleportTo(target);
+                    }
+                });
+
+                shown++;
+            }
+
+            if (shown == 0)
+                _rows.Add(new Row { Label = "no other players" });
+        }
 
         private void ToggleFullBright()
         {

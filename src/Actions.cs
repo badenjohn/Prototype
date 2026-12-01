@@ -1,8 +1,136 @@
 using System;
+using GameNetcodeStuff;
 using UnityEngine;
 
 namespace Prototype
 {
+    /// <summary>
+    /// Per-player actions driven by the Players menu, keyed off <c>playerUsername</c>.
+    ///
+    /// Both directions are client-side transform writes. The host owns player position,
+    /// so "go to player" lands you next to them immediately on your screen and the host
+    /// re-syncs shortly after; "bring to me" moves their transform locally only, and the
+    /// host will snap them back on its next position update. Expect the usual jank.
+    /// </summary>
+    public static class PlayerActions
+    {
+        /// <summary>Local player warps to just in front of <paramref name="target"/>.</summary>
+        public static void TeleportTo(PlayerControllerB target)
+        {
+            if (!Features.InGame || target == null) return;
+
+            var p = Features.LocalPlayer;
+            if (target == p) return;
+
+            Vector3 here = target.transform.position;
+
+            Vector3 away = p.transform.position - here;
+            away.y = 0f;
+            if (away.sqrMagnitude < 0.0001f) away = target.transform.forward;
+            away.Normalize();
+
+            Vector3 landing = here - away * 0.9f + Vector3.up * 0.15f;
+
+            // Game-side teleport: cancels special trigger animations, exits quicksand,
+            // toggles colliders around the move and flag-teleports the controller.
+            // Raw transform writes miss all of that and get undone on the next frame.
+            Move(p, landing, keepFacing: true);
+
+            Log.Msg($"[player] -> {Describe(target)}");
+        }
+
+        /// <summary>Moves <paramref name="target"/> in front of the local player.</summary>
+        public static void Bring(PlayerControllerB target)
+        {
+            if (!Features.InGame || target == null) return;
+
+            var p = Features.LocalPlayer;
+            if (target == p) return;
+
+            Vector3 landing = p.transform.position + p.transform.forward * 1.4f + Vector3.up * 0.1f;
+
+            // 1) Immediate local move, so the proxy is visibly in front of us this frame.
+            Move(target, landing, keepFacing: false);
+
+            // 2) Network path. Player positions are client-authoritative in Lethal Company —
+            //    the owning client stamps its own position, so no client can drag another
+            //    player around for real. The one sanctioned cross-player move is the ship
+            //    teleporter's ServerRpc (RequireOwnership = false), which the host rebroadcasts
+            //    to every other client. Use it when the teleporter object exists.
+            var teleporter = FindShipTeleporter();
+            if (teleporter == null)
+            {
+                Log.Msg($"[player] bring {Describe(target)}: local only (no ShipTeleporter in scene)");
+                return;
+            }
+
+            try
+            {
+                teleporter.TeleportPlayerOutServerRpc((int)target.playerClientId, landing);
+                Log.Msg($"[player] bring {Describe(target)}: server rpc sent (teleporterId={teleporter.teleporterId})");
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"[player] TeleportPlayerOutServerRpc failed: {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Finds a ShipTeleporter in the loaded scene. Resources.FindObjectsOfTypeAll sees
+        /// inactive objects too, which matters because the inverse teleporter only becomes
+        /// active once it has been bought.
+        /// </summary>
+        private static ShipTeleporter FindShipTeleporter()
+        {
+            var all = Resources.FindObjectsOfTypeAll<ShipTeleporter>();
+            if (all == null) return null;
+
+            ShipTeleporter fallback = null;
+            foreach (var t in all)
+            {
+                if (t == null) continue;
+                if (t.isInverseTeleporter) return t;
+                if (fallback == null) fallback = t;
+            }
+            return fallback;
+        }
+
+        /// <summary>
+        /// Routes through PlayerControllerB.TeleportPlayer so the engine's own bookkeeping
+        /// (special animations, quicksand, colliders, teleport flags) runs. Falls back to a
+        /// bare transform write if the call throws.
+        /// </summary>
+        private static void Move(PlayerControllerB p, Vector3 pos, bool keepFacing)
+        {
+            try
+            {
+                float rot = keepFacing ? p.transform.eulerAngles.y : 0f;
+                p.TeleportPlayer(pos, keepFacing, rot, allowInteractTrigger: true, enableController: true);
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"[player] TeleportPlayer failed ({ex.GetType().Name}); falling back to transform write");
+                var cc = p.GetComponent<CharacterController>();
+                if (cc != null) cc.enabled = false;
+                p.transform.position = pos;
+                if (cc != null) cc.enabled = true;
+            }
+
+            // Teleporting mid-fall otherwise re-applies the accumulated fall on landing.
+            p.fallValue = 0f;
+            p.fallValueUncapped = 0f;
+            p.isFallingNoJump = false;
+            p.isFallingFromJump = false;
+        }
+
+        /// <summary>Username for logs, with a fallback when the field is blank.</summary>
+        public static string Describe(PlayerControllerB p)
+        {
+            if (p == null) return "<null>";
+            return string.IsNullOrEmpty(p.playerUsername) ? $"player#{p.playerClientId}" : p.playerUsername;
+        }
+    }
+
     /// <summary>
     /// One-shot teleport/utility actions. All operate on YOUR local controller.
     /// Moving your own client around is well-tolerated; teleporting through the
@@ -39,6 +167,12 @@ namespace Prototype
             p.transform.position = pos;
             if (cc != null) cc.enabled = true;
         }
+
+        /// <summary>
+        /// Public warp used by the Players menu. Same controller-toggle dance as the
+        /// ship teleport, but callable with an arbitrary target position.
+        /// </summary>
+        public static void WarpTo(Vector3 pos) => Warp(pos);
     }
 
     /// <summary>
