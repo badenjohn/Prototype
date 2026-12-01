@@ -3,7 +3,7 @@ using UnityEngine;
 
 // MelonLoader discovers the mod from these two assembly attributes.
 // MelonGame pins it to Lethal Company so ML refuses to load it elsewhere.
-[assembly: MelonInfo(typeof(Prototype.PrototypeMod), "Prototype", "0.1.0", "dvnx")]
+[assembly: MelonInfo(typeof(Prototype.PrototypeMod), "Prototype", "0.1.0", "Baden")]
 [assembly: MelonGame("ZeekerssRBLX", "Lethal Company")]
 [assembly: MelonOptionalDependencies()]
 

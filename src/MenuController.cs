@@ -821,7 +821,7 @@ namespace Prototype
             // ---- Footer ----
             GUI.DrawTexture(footerRect, _texBanner);
             Fill(footerRect, new Color(0f, 0f, 0f, 0.42f));
-            GUI.Label(new Rect(x + 10f, footerRect.y, Width * 0.5f, FooterH), "By dvnx", _footer);
+            GUI.Label(new Rect(x + 10f, footerRect.y, Width * 0.5f, FooterH), "By Baden", _footer);
 
             _tag.normal.textColor = new Color(1f, 1f, 1f, 0.85f);
             GUI.Label(new Rect(x + 10f, footerRect.y, Width - 20f, FooterH), $"{_fps:0} fps", _tag);

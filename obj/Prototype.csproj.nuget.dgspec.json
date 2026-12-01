@@ -1,31 +1,25 @@
 {
   "format": 1,
   "restore": {
-    "C:\\Users\\Adnrew\\Documents\\Default Project\\Prototype-MelonLoader\\Prototype.csproj": {}
+    "C:\\Users\\daria\\Documents\\GitHub\\Prototype\\Prototype.csproj": {}
   },
   "projects": {
-    "C:\\Users\\Adnrew\\Documents\\Default Project\\Prototype-MelonLoader\\Prototype.csproj": {
+    "C:\\Users\\daria\\Documents\\GitHub\\Prototype\\Prototype.csproj": {
       "version": "0.1.0",
       "restore": {
-        "projectUniqueName": "C:\\Users\\Adnrew\\Documents\\Default Project\\Prototype-MelonLoader\\Prototype.csproj",
+        "projectUniqueName": "C:\\Users\\daria\\Documents\\GitHub\\Prototype\\Prototype.csproj",
         "projectName": "Prototype",
-        "projectPath": "C:\\Users\\Adnrew\\Documents\\Default Project\\Prototype-MelonLoader\\Prototype.csproj",
-        "packagesPath": "C:\\Users\\Adnrew\\.nuget\\packages\\",
-        "outputPath": "C:\\Users\\Adnrew\\Documents\\Default Project\\Prototype-MelonLoader\\obj\\",
+        "projectPath": "C:\\Users\\daria\\Documents\\GitHub\\Prototype\\Prototype.csproj",
+        "packagesPath": "C:\\Users\\daria\\.nuget\\packages\\",
+        "outputPath": "C:\\Users\\daria\\Documents\\GitHub\\Prototype\\obj\\",
         "projectStyle": "PackageReference",
-        "fallbackFolders": [
-          "C:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\NuGetPackages"
-        ],
         "configFilePaths": [
-          "C:\\Users\\Adnrew\\AppData\\Roaming\\NuGet\\NuGet.Config",
-          "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.FallbackLocation.config",
-          "C:\\Program Files (x86)\\NuGet\\Config\\Microsoft.VisualStudio.Offline.config"
+          "C:\\Users\\daria\\AppData\\Roaming\\NuGet\\NuGet.Config"
         ],
         "originalTargetFrameworks": [
           "net472"
         ],
         "sources": {
-          "C:\\Program Files (x86)\\Microsoft SDKs\\NuGetPackages\\": {},
           "https://api.nuget.org/v3/index.json": {}
         },
         "frameworks": {
@@ -51,7 +45,15 @@
         "net472": {
           "framework": "net472",
           "targetAlias": "net472",
-          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\10.0.401\\RuntimeIdentifierGraph.json"
+          "dependencies": {
+            "Microsoft.NETFramework.ReferenceAssemblies": {
+              "suppressParent": "All",
+              "target": "Package",
+              "version": "[1.0.3, )",
+              "autoReferenced": true
+            }
+          },
+          "runtimeIdentifierGraphPath": "C:\\Program Files\\dotnet\\sdk\\10.0.404\\RuntimeIdentifierGraph.json"
         }
       }
     }
