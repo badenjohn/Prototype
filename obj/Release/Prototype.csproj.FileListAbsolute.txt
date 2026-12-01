@@ -1,0 +1,7 @@
+C:\Users\Adnrew\Documents\Default Project\Prototype-MelonLoader\bin\Release\Prototype.dll
+C:\Users\Adnrew\Documents\Default Project\Prototype-MelonLoader\bin\Release\Prototype.pdb
+C:\Users\Adnrew\Documents\Default Project\Prototype-MelonLoader\obj\Release\Prototype.csproj.AssemblyReference.cache
+C:\Users\Adnrew\Documents\Default Project\Prototype-MelonLoader\obj\Release\Prototype.GeneratedMSBuildEditorConfig.editorconfig
+C:\Users\Adnrew\Documents\Default Project\Prototype-MelonLoader\obj\Release\Prototype.csproj.CoreCompileInputs.cache
+C:\Users\Adnrew\Documents\Default Project\Prototype-MelonLoader\obj\Release\Prototype.dll
+C:\Users\Adnrew\Documents\Default Project\Prototype-MelonLoader\obj\Release\Prototype.pdb
